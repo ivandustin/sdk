@@ -40,19 +40,25 @@ def main():
         with suppress(Exception):
             page.get_by_role("button", name="Close").click()
         page.get_by_role("button", name="What's on your mind, ").click()
-        composer = page.get_by_role("dialog")
-        textbox = composer.get_by_role("textbox")
+        textbox = page.get_by_role("textbox")
         textbox.wait_for()
-        is_page_composer = composer.get_by_text("Post audience", exact=True).count() > 0
+        modern_composer = page.get_by_text("Post audience", exact=True).count() > 0
+        is_page_composer = (
+            modern_composer
+            and page.get_by_text("Share to Pages you manage", exact=True).count() > 0
+        )
         if is_private and not is_page_composer:
-            page.get_by_label("Edit privacy. Sharing with").click()
+            if modern_composer:
+                page.get_by_role("button", name="Post audience").click()
+            else:
+                page.get_by_label("Edit privacy. Sharing with").click()
             page.get_by_role("radio", name="Only me").click()
-            page.get_by_label("Done").click()
-        textbox.fill(message)
+            page.get_by_role("button", name="Done", exact=True).click()
+        textbox.press_sequentially(message)
         if args.media:
             with page.expect_file_chooser() as fc_info:
-                if is_page_composer:
-                    composer.get_by_text("Add photos or videos", exact=True).click()
+                if modern_composer:
+                    page.get_by_text("Add photos or videos", exact=True).click()
                 else:
                     page.get_by_role("button", name="Photo/video").click()
             file_chooser = fc_info.value
