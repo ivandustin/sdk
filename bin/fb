@@ -28,7 +28,9 @@ def main():
         page = context.new_page()
         page.goto("https://www.facebook.com/")
         if profile:
-            page.get_by_role("button", name="Your profile", exact=True).click()
+            page.get_by_role("button", name="Account, your profile").or_(
+                page.get_by_role("button", name="Your profile", exact=True)
+            ).click()
             page.get_by_role("button", name="See all profiles").click()
             try:
                 page.get_by_role("button", name=profile, exact=True).click(timeout=5000)
@@ -38,15 +40,21 @@ def main():
         with suppress(Exception):
             page.get_by_role("button", name="Close").click()
         page.get_by_role("button", name="What's on your mind, ").click()
-        if is_private:
+        composer = page.get_by_role("dialog")
+        textbox = composer.get_by_role("textbox")
+        textbox.wait_for()
+        is_page_composer = composer.get_by_text("Post audience", exact=True).count() > 0
+        if is_private and not is_page_composer:
             page.get_by_label("Edit privacy. Sharing with").click()
             page.get_by_role("radio", name="Only me").click()
             page.get_by_label("Done").click()
-        page.get_by_role("paragraph").click()
-        page.get_by_role("textbox").fill(message)
+        textbox.fill(message)
         if args.media:
             with page.expect_file_chooser() as fc_info:
-                page.get_by_role("button", name="Photo/video").click()
+                if is_page_composer:
+                    composer.get_by_text("Add photos or videos", exact=True).click()
+                else:
+                    page.get_by_role("button", name="Photo/video").click()
             file_chooser = fc_info.value
             file_chooser.set_files(str(args.media))
         with suppress(Exception):
