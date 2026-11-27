@@ -43,16 +43,19 @@ def main():
         textbox = page.get_by_role("textbox")
         textbox.wait_for()
         modern_composer = page.get_by_text("Post audience", exact=True).count() > 0
-        is_page_composer = (
-            modern_composer
-            and page.get_by_text("Share to Pages you manage", exact=True).count() > 0
-        )
-        if is_private and not is_page_composer:
+        if is_private:
             if modern_composer:
                 page.get_by_role("button", name="Post audience").click()
+                only_me = page.get_by_role("radio", name="Only me")
+                page_audience = page.get_by_text(
+                    "Your post may show up in Feed, on your Page", exact=False
+                )
+                only_me.or_(page_audience).first.wait_for()
+                if only_me.count():
+                    only_me.click()
             else:
                 page.get_by_label("Edit privacy. Sharing with").click()
-            page.get_by_role("radio", name="Only me").click()
+                page.get_by_role("radio", name="Only me").click()
             page.get_by_role("button", name="Done", exact=True).click()
         textbox.press_sequentially(message)
         if args.media:
