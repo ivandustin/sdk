@@ -12,6 +12,7 @@ from playwright.sync_api import Error, sync_playwright
 def main():
     parser = ArgumentParser()
     parser.add_argument("--media", type=Path, help="Add photo or video")
+    parser.add_argument("--dry-run", action="store_true", help="Test the composer without publishing")
     args = parser.parse_args()
     storage_state = Path(environ["PW"])
     assert storage_state.is_file(), "Expected a storage state file"
@@ -27,6 +28,11 @@ def main():
         context.set_default_timeout(60000)
         page = context.new_page()
         page.goto("https://www.facebook.com/")
+        sign_in = page.get_by_role("button", name="Log in", exact=True).or_(
+            page.get_by_role("button", name="Use another profile", exact=True)
+        )
+        if sign_in.first.is_visible():
+            parser.exit(1, "Facebook is showing a sign-in screen. Refresh the Playwright storage state in PW.\n")
         if profile:
             page.get_by_role("button", name="Account, your profile").or_(
                 page.get_by_role("button", name="Your profile", exact=True)
@@ -68,6 +74,13 @@ def main():
             file_chooser.set_files(str(args.media))
         with suppress(Exception):
             page.get_by_role("button", name="Next").click()
+        if args.dry_run:
+            post = page.get_by_role("button", name="Post", exact=True)
+            post.click(trial=True)
+            context.close()
+            browser.close()
+            stdout.write(f"Composer ready for {profile or 'the current profile'}; nothing published.\n")
+            return
         page.get_by_role("button", name="Post", exact=True).click()
         with suppress(Exception):
             page.get_by_role("button", name="Not now").click()
