@@ -6,7 +6,8 @@ from contextlib import suppress
 from sys import stdin, stdout
 from pathlib import Path
 from os import environ
-from playwright.sync_api import Error, sync_playwright
+from re import compile as compile_regex, escape
+from playwright.sync_api import sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
@@ -45,10 +46,8 @@ def open_composer(page, profile):
             page.get_by_role("button", name="Your profile", exact=True)
         ).click()
         page.get_by_role("button", name="See all profiles").click()
-        try:
-            page.get_by_role("button", name=profile, exact=True).click(timeout=5000)
-        except Error:
-            page.get_by_role("button", name=f"{profile}, ").click()
+        profile_name = compile_regex(rf"^{escape(profile)}(?:$|, )")
+        page.get_by_role("button", name=profile_name).click()
         named_composer = page.get_by_role(
             "button", name=f"What's on your mind, {profile}?", exact=True
         )
