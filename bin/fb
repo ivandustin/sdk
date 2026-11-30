@@ -1,18 +1,76 @@
 #!/usr/bin/env python
+"""Publish a Facebook post from standard input."""
+
 from argparse import ArgumentParser
 from contextlib import suppress
 from sys import stdin, stdout
 from pathlib import Path
-from time import sleep
 from os import environ
 from playwright.sync_api import Error, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
-# pylint: disable=too-many-statements
+def publish_post(page, post, message):
+    """Submit the composer and wait for a new matching post in the feed."""
+    first_line = message.strip().splitlines()[0]
+    matching_posts = page.locator('[data-ad-preview="message"]').filter(
+        has_text=first_line, visible=True
+    )
+    published = matching_posts.nth(matching_posts.count())
+    follow_ups = [
+        page.get_by_role("button", name="Publish Original Post", exact=True),
+        page.get_by_role("button", name="Not now", exact=True),
+    ]
+    post.click()
+    while follow_ups:
+        outcome = published
+        for button in follow_ups:
+            outcome = outcome.or_(button)
+        outcome.filter(visible=True).first.wait_for()
+        if published.is_visible():
+            return
+        for button in tuple(follow_ups):
+            if button.is_visible():
+                button.click()
+                follow_ups.remove(button)
+                break
+    published.wait_for()
+
+
+def open_composer(page, profile):
+    """Switch to the requested profile and open its composer."""
+    composer = page.get_by_role("button", name="What's on your mind, ")
+    if profile:
+        page.get_by_role("button", name="Account, your profile").or_(
+            page.get_by_role("button", name="Your profile", exact=True)
+        ).click()
+        page.get_by_role("button", name="See all profiles").click()
+        try:
+            page.get_by_role("button", name=profile, exact=True).click(timeout=5000)
+        except Error:
+            page.get_by_role("button", name=f"{profile}, ").click()
+        named_composer = page.get_by_role(
+            "button", name=f"What's on your mind, {profile}?", exact=True
+        )
+        switched = page.get_by_role(
+            "complementary", name=f"Switched to {profile}", exact=True
+        )
+        named_composer.or_(switched).first.wait_for()
+        if named_composer.is_visible():
+            composer = named_composer
+    with suppress(PlaywrightTimeoutError):
+        page.get_by_role("button", name="Close", exact=True).first.click(timeout=2000)
+    composer.click()
+
+
+# pylint: disable=too-many-statements,too-many-locals
 def main():
+    """Read the post and drive the Facebook composer."""
     parser = ArgumentParser()
     parser.add_argument("--media", type=Path, help="Add photo or video")
-    parser.add_argument("--dry-run", action="store_true", help="Test the composer without publishing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Test the composer without publishing"
+    )
     args = parser.parse_args()
     storage_state = Path(environ["PW"])
     assert storage_state.is_file(), "Expected a storage state file"
@@ -20,7 +78,7 @@ def main():
     is_public = environ.get("PUBLIC", "0") == "1"
     is_private = not is_public
     message = stdin.read()
-    assert message, "Expected a message to post"
+    assert message.strip(), "Expected a message to post"
     with sync_playwright() as playwright:
         is_headless = environ.get("HEAD", "0") == "0"
         browser = playwright.firefox.launch(headless=is_headless)
@@ -32,20 +90,11 @@ def main():
             page.get_by_role("button", name="Use another profile", exact=True)
         )
         if sign_in.first.is_visible():
-            parser.exit(1, "Facebook is showing a sign-in screen. Refresh the Playwright storage state in PW.\n")
-        if profile:
-            page.get_by_role("button", name="Account, your profile").or_(
-                page.get_by_role("button", name="Your profile", exact=True)
-            ).click()
-            page.get_by_role("button", name="See all profiles").click()
-            try:
-                page.get_by_role("button", name=profile, exact=True).click(timeout=5000)
-            except Error:
-                page.get_by_role("button", name=f"{profile}, ").click()
-        sleep(10)
-        with suppress(Exception):
-            page.get_by_role("button", name="Close").click()
-        page.get_by_role("button", name="What's on your mind, ").click()
+            parser.exit(
+                1,
+                "Facebook requires sign-in. Refresh the storage state in PW.\n",
+            )
+        open_composer(page, profile)
         textbox = page.get_by_role("textbox")
         textbox.wait_for()
         modern_composer = page.get_by_text("Post audience", exact=True).count() > 0
@@ -72,21 +121,24 @@ def main():
                     page.get_by_role("button", name="Photo/video").click()
             file_chooser = fc_info.value
             file_chooser.set_files(str(args.media))
-        with suppress(Exception):
-            page.get_by_role("button", name="Next").click()
+        with suppress(PlaywrightTimeoutError):
+            page.get_by_role("button", name="Next", exact=True).click(timeout=2000)
+        post = page.get_by_role("button", name="Post", exact=True)
         if args.dry_run:
-            post = page.get_by_role("button", name="Post", exact=True)
             post.click(trial=True)
             context.close()
             browser.close()
-            stdout.write(f"Composer ready for {profile or 'the current profile'}; nothing published.\n")
+            stdout.write(
+                f"Composer ready for {profile or 'the current profile'}; "
+                "nothing published.\n"
+            )
             return
-        page.get_by_role("button", name="Post", exact=True).click()
-        with suppress(Exception):
-            page.get_by_role("button", name="Not now").click()
-        with suppress(Exception):
-            page.get_by_role("button", name="Publish Original Post").click()
-        sleep(10)
+        try:
+            publish_post(page, post, message)
+        except PlaywrightTimeoutError:
+            parser.exit(
+                1, "Could not confirm publication. Check Facebook before retrying.\n"
+            )
         context.close()
         browser.close()
     stdout.write(message)
