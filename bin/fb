@@ -3,12 +3,15 @@
 
 from argparse import ArgumentParser
 from contextlib import suppress
+import logging
 from sys import stdin, stdout
 from pathlib import Path
 from os import environ
 from re import compile as compile_regex, escape
 from playwright.sync_api import sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+logger = logging.getLogger("fb")
 
 
 def publish_post(page, post, message):
@@ -42,6 +45,7 @@ def open_composer(page, profile):
     """Switch to the requested profile and open its composer."""
     composer = page.get_by_role("button", name="What's on your mind, ")
     if profile:
+        logger.info("Switching Facebook profile")
         page.get_by_role("button", name="Account, your profile").or_(
             page.get_by_role("button", name="Your profile", exact=True)
         ).click()
@@ -78,6 +82,7 @@ def main():
     is_private = not is_public
     message = stdin.read()
     assert message.strip(), "Expected a message to post"
+    logger.info("Opening Facebook%s", " for a dry run" if args.dry_run else "")
     with sync_playwright() as playwright:
         is_headless = environ.get("HEAD", "0") == "0"
         browser = playwright.firefox.launch(headless=is_headless)
@@ -89,15 +94,15 @@ def main():
             page.get_by_role("button", name="Use another profile", exact=True)
         )
         if sign_in.first.is_visible():
-            parser.exit(
-                1,
-                "Facebook requires sign-in. Refresh the storage state in PW.\n",
-            )
+            logger.error("Facebook requires sign-in. Refresh the storage state in PW.")
+            parser.exit(1)
+        logger.info("Opening the post composer")
         open_composer(page, profile)
         textbox = page.get_by_role("textbox")
         textbox.wait_for()
         modern_composer = page.get_by_text("Post audience", exact=True).count() > 0
         if is_private:
+            logger.info("Configuring the post audience")
             if modern_composer:
                 page.get_by_role("button", name="Post audience").click()
                 only_me = page.get_by_role("radio", name="Only me")
@@ -113,6 +118,7 @@ def main():
             page.get_by_role("button", name="Done", exact=True).click()
         textbox.press_sequentially(message)
         if args.media:
+            logger.info("Attaching media")
             with page.expect_file_chooser() as fc_info:
                 if modern_composer:
                     page.get_by_text("Add photos or videos", exact=True).click()
@@ -125,6 +131,7 @@ def main():
         post = page.get_by_role("button", name="Post", exact=True)
         if args.dry_run:
             post.click(trial=True)
+            logger.info("Dry run complete. The composer is ready.")
             context.close()
             browser.close()
             stdout.write(
@@ -132,16 +139,20 @@ def main():
                 "nothing published.\n"
             )
             return
+        logger.info("Submitting the post and waiting for confirmation")
         try:
             publish_post(page, post, message)
         except PlaywrightTimeoutError:
-            parser.exit(
-                1, "Could not confirm publication. Check Facebook before retrying.\n"
+            logger.error(
+                "Could not confirm publication. Check Facebook before retrying."
             )
+            parser.exit(1)
+        logger.info("Facebook post confirmed")
         context.close()
         browser.close()
     stdout.write(message)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()
