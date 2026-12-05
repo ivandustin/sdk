@@ -4,4 +4,4 @@ andrew | log | native $LANGUAGE | log | fmts | log > out.txt
 ramah media.png < out.txt >&2
 echo >> out.txt
 ref >> out.txt
-fb --media media.png < out.txt || fb --media media.png < out.txt
+retry 10 fb out.txt --media media.png
