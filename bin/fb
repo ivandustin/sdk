@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Publish a Facebook post from standard input."""
+"""Publish a Facebook post from a file or standard input."""
 
 from argparse import ArgumentParser
 from contextlib import suppress
@@ -70,6 +70,12 @@ def open_composer(page, profile):
 def main():
     """Read the post and drive the Facebook composer."""
     parser = ArgumentParser()
+    parser.add_argument(
+        "input_file",
+        nargs="?",
+        type=Path,
+        help="Read the post from this UTF-8 file (default: stdin)",
+    )
     parser.add_argument("--media", type=Path, help="Add photo or video")
     parser.add_argument(
         "--dry-run", action="store_true", help="Test the composer without publishing"
@@ -80,7 +86,13 @@ def main():
     profile = environ.get("PROFILE", "")
     is_public = environ.get("PUBLIC", "0") == "1"
     is_private = not is_public
-    message = stdin.read()
+    if args.input_file is None:
+        message = stdin.read()
+    else:
+        try:
+            message = args.input_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            parser.error(str(error))
     assert message.strip(), "Expected a message to post"
     logger.info("Opening Facebook%s", " for a dry run" if args.dry_run else "")
     with sync_playwright() as playwright:
