@@ -50,7 +50,7 @@ def open_composer(page, profile):
             page.get_by_role("button", name="Your profile", exact=True)
         ).click()
         page.get_by_role("button", name="See all profiles").click()
-        profile_name = compile_regex(rf"^{escape(profile)}(?:$|, )")
+        profile_name = compile_regex(rf"^{escape(profile)}\??(?:$|, )")
         page.get_by_role("button", name=profile_name).click()
         named_composer = page.get_by_role(
             "button", name=f"What's on your mind, {profile}?", exact=True
@@ -97,7 +97,7 @@ def main():
     logger.info("Opening Facebook%s", " for a dry run" if args.dry_run else "")
     with sync_playwright() as playwright:
         is_headless = environ.get("HEAD", "0") == "0"
-        browser = playwright.firefox.launch(headless=is_headless)
+        browser = playwright.chromium.launch(headless=is_headless)
         context = browser.new_context(storage_state=storage_state)
         context.set_default_timeout(60000)
         page = context.new_page()
@@ -128,7 +128,7 @@ def main():
                 page.get_by_label("Edit privacy. Sharing with").click()
                 page.get_by_role("radio", name="Only me").click()
             page.get_by_role("button", name="Done", exact=True).click()
-        textbox.press_sequentially(message)
+        textbox.fill(message)
         if args.media:
             logger.info("Attaching media")
             with page.expect_file_chooser() as fc_info:
