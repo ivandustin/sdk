@@ -50,7 +50,7 @@ def open_composer(page, profile):
             page.get_by_role("button", name="Your profile", exact=True)
         ).click()
         page.get_by_role("button", name="See all profiles").click()
-        profile_name = compile_regex(rf"^{escape(profile)}\??(?:$|, )")
+        profile_name = compile_regex(rf"^{escape(profile)}(?:$|, )")
         page.get_by_role("button", name=profile_name).click()
         named_composer = page.get_by_role(
             "button", name=f"What's on your mind, {profile}?", exact=True
